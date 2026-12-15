@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-16
 
 - Limit the Settings page lists. The cold-session list and each plan group show
   five rows, with **Load more** for additional rows. The limit changes display
