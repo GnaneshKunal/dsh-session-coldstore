@@ -194,6 +194,13 @@ await test('a staged batch renders a Commit control', () => {
   assert.ok(json.includes('cs_batch'), 'staged batch bar missing')
 })
 
+await test('the ignored-workspaces setting renders', () => {
+  const tree = render({ ignoredWorkspaces: ['/tmp/ignored-workspace'] })
+  const json = JSON.stringify(tree)
+  assert.ok(json.includes('ignoredWorkspaces'), 'ignored-workspaces label missing')
+  assert.ok(json.includes('cs_workspaceField'), 'ignored-workspaces field missing')
+})
+
 /** Collect every handler prop anywhere in a rendered tree. */
 function collectHandlers(node, out = []) {
   if (!node || typeof node !== 'object') return out
@@ -217,6 +224,7 @@ const interactive = render(
     keepPinned: true,
     keepStarred: true,
     keepUnread: true,
+    ignoredWorkspaces: ['/tmp/ignored-workspace'],
     notifyOnSweep: true,
     minIdleMs: 3600000,
     live: { count: 10, bytes: 1 },

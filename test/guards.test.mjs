@@ -48,7 +48,7 @@ await test('a live session is refused', async () => {
 })
 
 await test('every exemption reason is reported, not bypassed', async () => {
-  for (const reason of ['pinned', 'starred', 'unread', 'goal', 'todo', 'subagent', 'too-new', 'already-cold']) {
+  for (const reason of ['pinned', 'starred', 'workspace', 'unread', 'goal', 'todo', 'subagent', 'too-new', 'already-cold']) {
     assert.equal(freezeRefusal({ ...base, exempt: new Map([['session-a', reason]]) }), `exempt: ${reason}`)
   }
 })

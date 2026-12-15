@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
-import { Coldstore } from '../lib/sweep.js'
+import { Coldstore, normalizeWorkspaceList } from '../lib/sweep.js'
 import { normalizeId } from '../lib/manifest.js'
 
 const DAY = 86_400_000
@@ -27,7 +27,7 @@ async function test(label, fn) {
 }
 
 /** Build a fixture with one live session and its projection-cache document. */
-async function fixture({ lastPromptDaysAgo = 30, createdDaysAgo = 40, pinned = [], title = 'Test session', goal, todos, origin, ageTheLedger = false } = {}) {
+async function fixture({ lastPromptDaysAgo = 30, createdDaysAgo = 40, pinned = [], title = 'Test session', goal, todos, origin, ageTheLedger = false, cwd = '/tmp/project' } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'coldstore-test-'))
   const liveRoot = path.join(root, 'sessions')
   const projcacheRoot = path.join(root, 'projcache')
@@ -46,10 +46,10 @@ async function fixture({ lastPromptDaysAgo = 30, createdDaysAgo = 40, pinned = [
   await writeFile(path.join(projcacheRoot, `${sessionId}.json`), JSON.stringify({
     version: 7,
     record: {
-      identity: { formatVersion: 4, createdAt: Date.now() - createdDaysAgo * DAY, cwd: '/tmp/project', origin },
+      identity: { formatVersion: 4, createdAt: Date.now() - createdDaysAgo * DAY, cwd, origin },
       rows: {
         title: { val: title },
-        workingDirectory: { val: '/tmp/project' },
+        workingDirectory: { val: cwd },
         sessionListMetadata: { val: { blank: false, lastPromptAt: Date.now() - lastPromptDaysAgo * DAY } },
         ...(goal ? { goal: { val: goal } } : {}),
         ...(todos ? { todos: { val: todos } } : {}),
@@ -117,6 +117,27 @@ await test('starred sessions are exempt', async () => {
   const plan = await f.store.plan({ retainDays: 7 })
   assert.equal(plan.candidates.length, 0)
   assert.equal(plan.exempt[0].reason, 'starred')
+})
+
+await test('ignored workspaces are exempt after path normalization', async () => {
+  const f = await fixture({ cwd: '/tmp/project/' })
+  const plan = await f.store.plan({ retainDays: 7, ignoredWorkspaces: [' /tmp/project '] })
+  assert.equal(plan.candidates.length, 0)
+  assert.equal(plan.exempt[0].reason, 'workspace')
+})
+
+await test('workspace ignore matches the exact workspace root, not parents or children', async () => {
+  const f = await fixture({ cwd: '/tmp/workspace/project' })
+  const plan = await f.store.plan({
+    retainDays: 7,
+    ignoredWorkspaces: ['/tmp/workspace', '/tmp/workspace/project/child'],
+  })
+  assert.equal(plan.candidates.length, 1, 'only an exact workspace root must match')
+  assert.equal(plan.exempt.length, 0)
+})
+
+await test('workspace path normalization drops empty, invalid, and duplicate entries', async () => {
+  assert.deepEqual(normalizeWorkspaceList(['/tmp/a/', ' /tmp/a ', '', 42, 'relative/path']), ['/tmp/a'])
 })
 
 await test('live sessions are exempt', async () => {
@@ -203,6 +224,14 @@ await test('commit skips a session that became live after staging', async () => 
   const result = await f.store.commit([f.sessionId], { retainDays: 7, isLive: () => true })
   assert.equal(result.moved.length, 0)
   assert.deepEqual(result.skipped, [{ id: f.sessionId, reason: 'live' }])
+})
+
+await test('commit skips a session whose workspace became ignored after staging', async () => {
+  const f = await fixture()
+  const result = await f.store.commit([f.sessionId], { retainDays: 7, ignoredWorkspaces: ['/tmp/project'] })
+  assert.equal(result.moved.length, 0)
+  assert.deepEqual(result.skipped, [{ id: f.sessionId, reason: 'no-longer-eligible' }])
+  assert.equal(existsSync(f.dir), true, 'nothing may move')
 })
 
 await test('commit freezes a staged id that still qualifies', async () => {

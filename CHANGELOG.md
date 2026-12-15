@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add exact `ignoredWorkspaces` exemptions. The Settings page, `config.json`, and
+  row config accept absolute workspace roots (or `~/...`); matching uses the
+  normalized recorded workspace path and does not include subdirectories.
+
 ## 0.1.2 — 2026-11-08
 
 Closes the hole the 0.1.1 fix opened. Making `movePath` refuse to overwrite was
