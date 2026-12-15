@@ -47,5 +47,10 @@
   "save": "Save",
   "saved": "Saved.",
   "cancel": "Cancel",
-  "close": "Close"
+  "close": "Close",
+  "loadMore": "Load more",
+  "planCandidates": "Would freeze",
+  "planExempt": "Kept",
+  "planShowing": "Showing {shown} of {total}",
+  "actionStageSweep": "Stage sweep"
 }

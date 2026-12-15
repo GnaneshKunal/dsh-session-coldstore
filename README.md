@@ -75,6 +75,11 @@ config without touching your patch layer. The rest are row/JSON-only. Note that
 `minIdleMs` is a floor,
 not an addition: a session must be idle for `max(retainDays, minIdleMs)`.
 
+The Settings page shows five cold sessions at a time. The **Would freeze** and
+**Kept** groups in its preview also show five rows each. Use **Load more** to
+show the next five. This changes only what the page displays. The sweep still
+uses the full plan.
+
 ## Exemptions
 
 In precedence order, a session is never frozen when it is:

@@ -22,6 +22,7 @@ const source = readFileSync(path.join(here, '..', 'lib', 'client.js'), 'utf8')
 
 let passed = 0
 const failures = []
+let setterCalls = []
 
 async function test(label, fn) {
   try {
@@ -54,8 +55,11 @@ function stubReact(seeds) {
     useRef: (initial) => ({ current: initial }),
     useState: (initial) => {
       calls += 1
+      const index = calls
       const seeded = seeds && Object.prototype.hasOwnProperty.call(seeds, calls)
-      return [seeded ? seeds[calls] : initial, () => {}]
+      return [seeded ? seeds[calls] : initial, (next) => {
+        setterCalls.push({ index, next })
+      }]
     },
   }
 }
@@ -73,6 +77,7 @@ function stubDocument() {
 
 /** Load the factory and return the registered slot entry. */
 function loadEntry(seeds) {
+  setterCalls = []
   let entry
   const loader = {
     load: ({ factory }) => {
@@ -112,11 +117,16 @@ function mount(seeds) {
   return component
 }
 
-/** Render with a seeded `/status` snapshot and (optionally) a staged batch. */
-function render(status, batch) {
+/** Render with seeded hook state, named by the `const [name, set...` in client.js. */
+function render(status, batch, extra = {}) {
   const seeds = {}
   if (status !== undefined) seeds[hookIndex('status')] = status
   if (batch !== undefined) seeds[hookIndex('batch')] = batch
+  for (const [name, value] of Object.entries(extra)) {
+    const index = hookIndex(name)
+    assert.ok(index > 0, 'no useState declaration for ' + name)
+    seeds[index] = value
+  }
   const Component = mount(seeds)
   return Component({ t, close: () => {} })
 }
@@ -201,6 +211,90 @@ await test('the ignored-workspaces setting renders', () => {
   assert.ok(json.includes('cs_workspaceField'), 'ignored-workspaces field missing')
 })
 
+await test('the cold-session list shows five rows and offers Load more', () => {
+  const all = Array.from({ length: 8 }, (_, index) => ({ id: `cold-${index}`, title: `Cold ${index}` }))
+  const tree = render({ dryRun: true, cold: { count: 8, bytes: 800 } }, undefined, {
+    items: all.slice(0, 5),
+    total: all.length,
+    offset: 5,
+  })
+  const rows = collectNodes(tree, (node) => node.type && node.type.name === 'SessionRow')
+  assert.deepEqual(rows.map((row) => row.props.item.id), all.slice(0, 5).map((item) => item.id))
+  const more = collectNodes(tree, (node) => node.type === 'button' && node.children.includes('loadMore'))
+  assert.equal(more.length, 1, 'the cold-session list must offer one Load more button')
+})
+
+await test('Load more requests the next five cold sessions', async () => {
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (url) => {
+    requests.push(url)
+    return { ok: true, status: 200, json: async () => ({ items: [{ id: 'cold-5' }], total: 8 }) }
+  }
+  try {
+    const first = Array.from({ length: 5 }, (_, index) => ({ id: `cold-${index}`, title: `Cold ${index}` }))
+    const tree = render({ dryRun: true, cold: { count: 8, bytes: 800 } }, undefined, {
+      items: first,
+      total: 8,
+      offset: 5,
+    })
+    const more = collectNodes(tree, (node) => node.type === 'button' && node.children.includes('loadMore'))[0]
+    more.props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(requests.length, 1)
+    const url = new URL(requests[0], 'http://localhost')
+    assert.equal(url.pathname, '/session-coldstore/api/search')
+    assert.equal(url.searchParams.get('limit'), '5')
+    assert.equal(url.searchParams.get('offset'), '5')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+await test('each plan preview group shows five rows and can reveal five more', () => {
+  const plan = {
+    busy: false,
+    error: '',
+    candidates: Array.from({ length: 7 }, (_, index) => ({ id: `candidate-${index}`, title: `Candidate ${index}` })),
+    exempt: Array.from({ length: 8 }, (_, index) => ({ id: `exempt-${index}`, title: `Exempt ${index}`, reason: 'starred' })),
+    totals: { count: 7, bytes: 700 },
+  }
+  const tree = render({ dryRun: true }, undefined, { plan })
+  const rows = collectNodes(tree, (node) => node.type && node.type.name === 'PlanRow')
+  assert.deepEqual(rows.filter((row) => row.props.onStar).map((row) => row.props.item.id),
+    plan.candidates.slice(0, 5).map((item) => item.id))
+  assert.deepEqual(rows.filter((row) => !row.props.onStar).map((row) => row.props.item.id),
+    plan.exempt.slice(0, 5).map((item) => item.id))
+
+  const candidateMore = collectNodes(tree, (node) => node.type === 'button' && node.props['aria-label'] === 'loadMore: planCandidates')
+  const exemptMore = collectNodes(tree, (node) => node.type === 'button' && node.props['aria-label'] === 'loadMore: planExempt')
+  assert.equal(candidateMore.length, 1)
+  assert.equal(exemptMore.length, 1)
+  const counts = collectNodes(tree, (node) => node.props && node.props.className === 'cs_groupCount')
+    .map((node) => node.children.join(''))
+  assert.deepEqual(counts, ['planShowing{"shown":5,"total":7}', 'planShowing{"shown":5,"total":8}'])
+
+  candidateMore[0].props.onClick()
+  const change = setterCalls.find((call) => call.index === hookIndex('planCandidateLimit'))
+  assert.ok(change, 'candidate Load more did not update the candidate limit')
+  assert.equal(change.next(5), 10)
+})
+
+await test('a plan group with a larger limit renders all rows without another Load more', () => {
+  const plan = {
+    busy: false,
+    error: '',
+    candidates: Array.from({ length: 7 }, (_, index) => ({ id: `candidate-${index}` })),
+    exempt: Array.from({ length: 8 }, (_, index) => ({ id: `exempt-${index}`, reason: 'starred' })),
+    totals: { count: 7, bytes: 700 },
+  }
+  const tree = render({ dryRun: true }, undefined, { plan, planCandidateLimit: 10 })
+  const rows = collectNodes(tree, (node) => node.type && node.type.name === 'PlanRow')
+  assert.equal(rows.filter((row) => row.props.onStar).length, 7)
+  assert.equal(collectNodes(tree, (node) => node.type === 'button' && node.props['aria-label'] === 'loadMore: planCandidates').length, 0)
+  assert.equal(collectNodes(tree, (node) => node.type === 'button' && node.props['aria-label'] === 'loadMore: planExempt').length, 1)
+})
+
 /** Collect every handler prop anywhere in a rendered tree. */
 function collectHandlers(node, out = []) {
   if (!node || typeof node !== 'object') return out
@@ -214,6 +308,23 @@ function collectHandlers(node, out = []) {
     }
   }
   if (node.children) collectHandlers(node.children, out)
+  return out
+}
+
+/** Collect rendered virtual nodes that match a predicate. */
+function collectNodes(node, predicate, out = []) {
+  if (!node || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const child of node) collectNodes(child, predicate, out)
+    return out
+  }
+  if (predicate(node)) out.push(node)
+  if (node.children) collectNodes(node.children, predicate, out)
+  if (node.props) {
+    for (const value of Object.values(node.props)) {
+      if (value && typeof value === 'object') collectNodes(value, predicate, out)
+    }
+  }
   return out
 }
 

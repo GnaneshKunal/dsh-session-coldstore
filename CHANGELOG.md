@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Limit the Settings page lists. The cold-session list and each plan group show
+  five rows, with **Load more** for additional rows. The limit changes display
+  only. The sweep still considers the full plan.
 - Add exact `ignoredWorkspaces` exemptions. The Settings page, `config.json`, and
   row config accept absolute workspace roots (or `~/...`); matching uses the
   normalized recorded workspace path and does not include subdirectories.
