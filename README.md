@@ -94,7 +94,8 @@ In precedence order, a session is never frozen when it is:
 `ignoredWorkspaces` compares the normalized recorded workspace path exactly.
 It does not match parent directories, subdirectories, or symlink aliases.
 Enter one absolute path (or `~/...`) per line in Settings, or use an array in
-`config.json`/the row config.
+`config.json`/the row config. Matching is case-sensitive, so use the same
+capitalization that DSH recorded for the workspace.
 
 Nothing on this list is a soft preference: the same classifier decides a plan,
 a staged commit and a direct freeze, so naming a session explicitly does not
@@ -190,6 +191,7 @@ restores despite a sha256 mismatch, and `--help` lists every flag.
 node test/sweep.test.mjs         # tiering policy + freeze/restore/trash round-trip
 node test/index-engine.test.mjs  # FTS5 search, filters, hostile queries
 node test/integration.test.mjs   # engine + index together
+node test/host.test.mjs          # config API and workspace-ignore persistence
 node test/client-render.test.mjs # the Settings page renders
 node test/notify.test.mjs        # the sweep notification
 node test/guards.test.mjs        # dry-run/exemption guards, move safety, i18n keys

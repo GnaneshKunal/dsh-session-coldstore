@@ -5,6 +5,8 @@
 - Add exact `ignoredWorkspaces` exemptions. The Settings page, `config.json`, and
   row config accept absolute workspace roots (or `~/...`); matching uses the
   normalized recorded workspace path and does not include subdirectories.
+- Settings rejects non-absolute workspace lines before posting, and a failed
+  policy save reverts the optimistic switch state.
 
 ## 0.1.2 — 2026-11-08
 

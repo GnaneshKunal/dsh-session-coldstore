@@ -41,6 +41,7 @@
   "keepUnread": "Never freeze sessions you have not opened",
   "ignoredWorkspaces": "Ignored workspaces (one absolute path per line)",
   "ignoredWorkspacesHint": "/absolute/path/to/workspace",
+  "ignoredWorkspacesInvalid": "Ignored workspaces must be absolute paths (or start with ~): {paths}",
   "keepLive": "Never freeze running or waiting sessions",
   "reason.workspace": "Ignored workspace",
   "save": "Save",

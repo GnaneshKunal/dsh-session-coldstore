@@ -59,7 +59,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node test/sweep.test.mjs && node test/index-engine.test.mjs && node test/integration.test.mjs && node test/client-render.test.mjs && node test/notify.test.mjs && node test/guards.test.mjs",
+    "test": "node test/sweep.test.mjs && node test/index-engine.test.mjs && node test/integration.test.mjs && node test/host.test.mjs && node test/client-render.test.mjs && node test/notify.test.mjs && node test/guards.test.mjs",
     "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/index-engine.js && node --check lib/sweep.js && node --check lib/manifest.js && node --check bin/coldstore.mjs"
   },
   "dsh": {
