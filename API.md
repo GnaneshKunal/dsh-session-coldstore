@@ -73,7 +73,7 @@ and answer inside `handler` by writing the response yourself
 
 | Method | Path | Body / Query | Response |
 |---|---|---|---|
-| GET | `/status` | – | `{ retainDays, dryRun, coldRoot, version, live:{count,bytes}, cold:{count,bytes}, stars:number, index:{rows}, lastSweep, batch:{id,createdAt,count,bytes}\|null, keepPinned, keepStarred, keepUnread, minIdleMs, notifyOnSweep }` |
+| GET | `/status` | – | `{ retainDays, dryRun, coldRoot, version, live:{count,bytes}, cold:{count,bytes}, stars:number, index:{rows}, lastSweep, batch:{id,createdAt,count,bytes}\|null, keepPinned, keepStarred, keepUnread, ignoredWorkspaces:string[], minIdleMs, notifyOnSweep }` |
 | GET | `/plan` | `?days=` | `{ candidates: V[], exempt: E[], totals:{count,bytes} }` |
 | POST | `/sweep` | – | **stages** a batch, moves nothing: `{ id, createdAt, retainDays, candidates: V[], exempt: E[], totals }` |
 | GET | `/batch` | – | `{ batch: Batch \| null }` |
@@ -85,14 +85,14 @@ and answer inside `handler` by writing the response yourself
 | GET | `/session` | `?id=` | `{ entry: Entry, preview: string }` |
 | POST | `/star` | `{ id, starred: boolean }` | `{ ok: true }` — accepts **any** session id, cold or live, so a session can be protected *before* it freezes |
 | POST | `/delete` | `{ ids: string[] }` | `{ trashed: string[], failed: {id,error}[] }` — an explicit delete acts even under `dryRun`; it moves to `trash/` and never unlinks |
-| POST | `/config` | any of `{ retainDays, dryRun, keepPinned, keepStarred, keepUnread, minIdleMs, notifyOnSweep }` | `{ ok: true }` — **merges** into `coldRoot/config.json`; a partial patch never drops an earlier choice |
+| POST | `/config` | any of `{ retainDays, dryRun, keepPinned, keepStarred, keepUnread, ignoredWorkspaces, minIdleMs, notifyOnSweep }` | `{ ok: true }` — **merges** into `coldRoot/config.json`; a partial patch never drops an earlier choice. `ignoredWorkspaces` must be an array of absolute workspace paths (or `~/...`). |
 | POST | `/reindex` | – | `{ rows }` |
 
 Types:
 
 ```ts
 type V = { id: string, title: string, cwd: string, lastPromptAt: number, bytes: number, projectDir: string }
-type E = { id: string, title: string, reason: 'pinned'|'starred'|'unread'|'live'|'goal'|'todo'|'subagent'|'too-new'|'already-cold' }
+type E = { id: string, title: string, reason: 'pinned'|'starred'|'workspace'|'unread'|'live'|'goal'|'todo'|'subagent'|'too-new'|'already-cold' }
 type R = V & { snippet: string, starred: boolean }
 ```
 
@@ -127,15 +127,17 @@ observable in `GET /plan` and in the `skipped` list a commit returns.
 2. `pinned` — id in `workspaceRegistry.pinnedSessionIds`.
 3. `starred` — id in `stars.json` (set from the portal's plan list or a cold
    row; reachable *before* freezing, which is the point).
-4. `unread` — the id has no entry in the plugin's own `read.json` ledger, **and**
+4. `workspace` — the normalized recorded `cwd` exactly matches an entry in
+   `ignoredWorkspaces`. Parents, subdirectories, and symlink aliases do not match.
+5. `unread` — the id has no entry in the plugin's own `read.json` ledger, **and**
    the session was created after the ledger started observing
    (`ledger.installedAt`). Sessions older than installation have no read history
    to consult, so they fall through to `retainDays` / pin / star instead of
    being exempt forever.
-5. `goal` — projection `goal` value has `phase` not in `complete|cancelled`.
-6. `todo` — projection `todos` contains a non-completed item.
-7. `subagent` — projection `origin === 'subagent'` or parentSessionId present.
-8. `too-new` — `lastPromptAt` (or `createdAt`) newer than
+6. `goal` — projection `goal` value has `phase` not in `complete|cancelled`.
+7. `todo` — projection `todos` contains a non-completed item.
+8. `subagent` — projection `origin === 'subagent'` or parentSessionId present.
+9. `too-new` — `lastPromptAt` (or `createdAt`) newer than
    `max(retainDays, minIdleMs)`.
 
 ## Safety rules

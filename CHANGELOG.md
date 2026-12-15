@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Limit the Settings page lists. The cold-session list and each plan group show
+  five rows, with **Load more** for additional rows. The limit changes display
+  only. The sweep still considers the full plan.
+- Add exact `ignoredWorkspaces` exemptions. The Settings page, `config.json`, and
+  row config accept absolute workspace roots (or `~/...`); matching uses the
+  normalized recorded workspace path and does not include subdirectories.
+- Settings rejects non-absolute workspace lines before posting, and a failed
+  policy save reverts the optimistic switch state.
+
 ## 0.1.2 — 2026-11-08
 
 Closes the hole the 0.1.1 fix opened. Making `movePath` refuse to overwrite was

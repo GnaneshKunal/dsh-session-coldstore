@@ -61,17 +61,24 @@ you selected are explicit actions and stay available; both are recoverable.
 | `keepPinned` | `true` | never freeze a pinned session |
 | `keepStarred` | `true` | never freeze a starred session |
 | `keepUnread` | `true` | never freeze a session never observed as opened |
+| `ignoredWorkspaces` | `[]` | never freeze sessions whose recorded workspace is one of these exact roots |
 | `minIdleMs` | `3600000` | minimum idle floor; a session must be idle for `max(retainDays, minIdleMs)` |
 | `sweepOnBoot` | `true` | one sweep ~5 s after activation |
 | `sweepIntervalMinutes` | `720` | repeat interval; `0` disables |
 | `indexCold` | `true` | index text as sessions freeze |
 | `notifyOnSweep` | `true` | post a macOS notification after an automatic sweep that moved something |
 
-The Settings page writes seven of these keys to `~/.dsh/coldstore/config.json`
+The Settings page writes eight of these keys to `~/.dsh/coldstore/config.json`
 (`retainDays`, `dryRun`, `keepPinned`, `keepStarred`, `keepUnread`,
-`minIdleMs`, `notifyOnSweep`), which overrides the row config without touching
-your patch layer. The rest are row/JSON-only. Note that `minIdleMs` is a floor,
+`ignoredWorkspaces`, `minIdleMs`, `notifyOnSweep`), which overrides the row
+config without touching your patch layer. The rest are row/JSON-only. Note that
+`minIdleMs` is a floor,
 not an addition: a session must be idle for `max(retainDays, minIdleMs)`.
+
+The Settings page shows five cold sessions at a time. The **Would freeze** and
+**Kept** groups in its preview also show five rows each. Use **Load more** to
+show the next five. This changes only what the page displays. The sweep still
+uses the full plan.
 
 ## Exemptions
 
@@ -82,11 +89,18 @@ In precedence order, a session is never frozen when it is:
 1. `live` — a live agent exists for it;
 2. `pinned` — in the workspace registry's pin set;
 3. `starred` — starred in the portal;
-4. `unread` — never observed as opened (see the limitation below);
-5. `goal` — it carries a goal that is not `complete`/`cancelled`;
-6. `todo` — it has a todo that is not `completed`;
-7. `subagent` — a subagent child;
-8. `too-new` — prompted inside `retainDays` (or `minIdleMs`).
+4. `workspace` — its recorded workspace exactly matches an entry in `ignoredWorkspaces`;
+5. `unread` — never observed as opened (see the limitation below);
+6. `goal` — it carries a goal that is not `complete`/`cancelled`;
+7. `todo` — it has a todo that is not `completed`;
+8. `subagent` — a subagent child;
+9. `too-new` — prompted inside `retainDays` (or `minIdleMs`).
+
+`ignoredWorkspaces` compares the normalized recorded workspace path exactly.
+It does not match parent directories, subdirectories, or symlink aliases.
+Enter one absolute path (or `~/...`) per line in Settings, or use an array in
+`config.json`/the row config. Matching is case-sensitive, so use the same
+capitalization that DSH recorded for the workspace.
 
 Nothing on this list is a soft preference: the same classifier decides a plan,
 a staged commit and a direct freeze, so naming a session explicitly does not
@@ -182,6 +196,7 @@ restores despite a sha256 mismatch, and `--help` lists every flag.
 node test/sweep.test.mjs         # tiering policy + freeze/restore/trash round-trip
 node test/index-engine.test.mjs  # FTS5 search, filters, hostile queries
 node test/integration.test.mjs   # engine + index together
+node test/host.test.mjs          # config API and workspace-ignore persistence
 node test/client-render.test.mjs # the Settings page renders
 node test/notify.test.mjs        # the sweep notification
 node test/guards.test.mjs        # dry-run/exemption guards, move safety, i18n keys
