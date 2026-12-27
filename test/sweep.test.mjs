@@ -279,6 +279,58 @@ await test('normalizeId adds the missing session- prefix', async () => {
   assert.equal(normalizeId('session-aaaa-1111'), 'session-aaaa-1111')
 })
 
+await test('an archived session freezes after its own shorter window', async () => {
+  const f = await fixture({ lastPromptDaysAgo: 2 })
+  const policy = { retainDays: 7, archivedRetainDays: 1 }
+  assert.equal((await f.store.plan(policy)).exempt[0].reason, 'too-new')
+  const archived = { ...policy, archivedIds: [f.sessionId] }
+  assert.equal((await f.store.plan(archived)).candidates.length, 1)
+  assert.equal((await f.store.plan({ ...archived, pinnedIds: [f.sessionId] })).exempt[0].reason, 'pinned')
+  assert.equal((await f.store.plan({ ...archived, minIdleMs: 3 * DAY })).exempt[0].reason, 'too-new')
+})
+
+await test('archivedRetainDays never keeps a session longer than retainDays', async () => {
+  const f = await fixture({ lastPromptDaysAgo: 8 })
+  const plan = await f.store.plan({ retainDays: 7, archivedRetainDays: 30, archivedIds: [f.sessionId] })
+  assert.equal(plan.candidates.length, 1)
+})
+
+await test('commit holds the lock across the move and releases it', async () => {
+  const f = await fixture()
+  const seen = []
+  const reserve = async (id) => {
+    seen.push(`lock ${id} live=${existsSync(f.dir)}`)
+    return { release: async () => { seen.push(`release live=${existsSync(f.dir)}`) } }
+  }
+  const { moved } = await f.store.commit([f.sessionId], { retainDays: 7, reserve })
+  assert.equal(moved.length, 1)
+  assert.deepEqual(seen, [`lock ${f.sessionId} live=true`, 'release live=false'])
+})
+
+await test('a session locked by another process is skipped, not moved', async () => {
+  const f = await fixture()
+  const reserve = async () => { throw Object.assign(new Error('owned'), { name: 'SessionAlreadyOwnedError' }) }
+  const { moved, skipped } = await f.store.commit([f.sessionId], { retainDays: 7, reserve })
+  assert.equal(moved.length, 0)
+  assert.deepEqual(skipped, [{ id: f.sessionId, reason: 'locked' }])
+  assert.ok(existsSync(f.dir))
+})
+
+await test('a session prompted while the lock was taken stays live', async () => {
+  const f = await fixture()
+  let released = false
+  const doc = path.join(f.projcacheRoot, `${f.sessionId}.json`)
+  const reserve = async () => {
+    const value = JSON.parse(await readFile(doc, 'utf8'))
+    value.record.rows.sessionListMetadata.val.lastPromptAt = Date.now()
+    await writeFile(doc, JSON.stringify(value))
+    return { release: async () => { released = true } }
+  }
+  const { skipped } = await f.store.commit([f.sessionId], { retainDays: 7, reserve })
+  assert.deepEqual(skipped, [{ id: f.sessionId, reason: 'too-new' }])
+  assert.ok(existsSync(f.dir) && released)
+})
+
 if (failures.length) {
   console.error(`FAIL ${failures.length}`)
   for (const failure of failures) console.error(`  - ${failure}`)
