@@ -38,7 +38,7 @@ await app.plugin(jsonl, { root })
 const persistence = () => app.get('sessionPersistence')
 
 if (mode === 'hold') {
-  await persistence().open(process.argv[4], 'write')
+  for (const id of process.argv.slice(4)) await persistence().open(id, 'write')
   process.send('held')
   setInterval(() => {}, 1000)
 } else {
@@ -47,27 +47,30 @@ if (mode === 'hold') {
 
   const DAY = 86_400_000
   const old = Date.now() - 30 * DAY
-  const session = async (label) => {
-    const id = `session-${label}`
+  const session = async (label, id = `session-${label}`) => {
     const handle = await persistence().create({ version: 4, id, createdAt: old, cwd: '/work/a', isSeeded: false })
     await handle.append([{ type: 'session/title', seq: 0, time: old, data: { title: `Title ${label}`, messageSeqs: [], source: { kind: 'user' } } }])
     await handle.close()
     const cache = path.join(homedir(), '.dsh/storages/session_projcache/sessions')
     await mkdir(cache, { recursive: true })
-    await writeFile(path.join(cache, `${id}.json`), JSON.stringify({ record: {
+    await writeFile(path.join(cache, `session-${label}.json`), JSON.stringify({ record: {
       identity: { createdAt: old, cwd: '/work/a' },
       rows: { title: { val: `Title ${label}` }, workingDirectory: { val: '/work/a' }, sessionListMetadata: { val: { lastPromptAt: old } } },
     } }))
     return id
   }
   const [idle, pinned, held] = [await session('idle'), await session('pinned'), await session('held')]
+  // DSH also creates ids without the prefix; the lock must reach those too.
+  const bare = await session('bare', 'bare')
+  const opened = await session('opened')
+  const live = []
 
   const provide = (key, value) => app.plugin({
     name: key,
     apply(ctx) { new (class extends Service { constructor() { super(ctx, key); Object.assign(this, value) } })() },
   })
   let handler
-  await provide('agents', { list: () => [] })
+  await provide('agents', { list: () => live })
   await provide('workspaceRegistry', { pinnedSessionIds: [pinned], archivedSessionIds: [] })
   await provide('webServer', { register: (definition) => { handler = definition.handler; return () => {} } })
   await provide('systemPrompt', { tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0 })
@@ -88,7 +91,7 @@ if (mode === 'hold') {
   }
   while ((await call('GET', '/status')).status !== 200) await new Promise((resolve) => setTimeout(resolve, 20))
 
-  const holder = spawn(process.execPath, [process.argv[1], scope, 'hold', held], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] })
+  const holder = spawn(process.execPath, [process.argv[1], scope, 'hold', held, bare], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] })
   try {
     await Promise.race([
       once(holder, 'message'),
@@ -97,16 +100,20 @@ if (mode === 'hold') {
     const staged = await call('POST', '/sweep')
     assert.equal(staged.status, 200, JSON.stringify(staged.body))
     assert.deepEqual(staged.body.exempt.map((e) => [e.id, e.reason]), [[pinned, 'pinned']])
+    // Opened after staging, with no write handle yet: only liveness can tell.
+    live.push({ id: opened })
     const committed = await call('POST', '/commit', { batchId: staged.body.id })
     assert.deepEqual(committed.body.moved?.map((e) => e.id), [idle], JSON.stringify(committed.body))
-    assert.deepEqual(committed.body.skipped, [{ id: held, reason: 'locked' }])
+    assert.deepEqual(Object.fromEntries(committed.body.skipped.map((e) => [e.id, e.reason])), {
+      [held]: 'locked', 'session-bare': 'locked', [opened]: 'live',
+    })
   } finally {
     holder.kill()
   }
   console.log('ok pinned kept, locked skipped, idle frozen')
 
   const ids = async () => (await persistence().list()).map((s) => (s.meta ?? s.header).id).sort()
-  assert.deepEqual(await ids(), [held, pinned].sort())
+  assert.deepEqual(await ids(), [bare, held, opened, pinned].sort())
   assert.equal(await persistence().stat(idle), undefined)
   assert.ok(existsSync(path.join(homedir(), '.dsh/coldstore/sessions', idle)))
 
@@ -118,7 +125,7 @@ if (mode === 'hold') {
   console.log('ok agent search works and stays in its workspace')
 
   assert.deepEqual((await call('POST', '/restore', { ids: [idle] })).body, { restored: [idle], failed: [] })
-  assert.deepEqual(await ids(), [held, idle, pinned].sort())
+  assert.deepEqual(await ids(), [bare, held, idle, opened, pinned].sort())
   const reopened = await persistence().open(idle, 'write')
   await reopened.close()
   console.log('ok restored session reopens for writing')

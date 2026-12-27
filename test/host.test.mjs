@@ -34,7 +34,7 @@ function fakeContext(services = {}) {
     effect: (fn) => { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup); return { dispose() {} } },
     on: () => () => {},
     agents: { list: () => [] },
-    tools: { register: (tool) => { tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
+    tools: { register: (tool) => { services.onRegister?.(tool); tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
     webServer: { register: (definition) => { handler = definition.handler; return () => {} } },
   }
   const ctx = {
@@ -62,7 +62,7 @@ function fakeContext(services = {}) {
 const READY = {
   agents: { list: () => [] },
   workspaceRegistry: { pinnedSessionIds: [], archivedSessionIds: [] },
-  sessionPersistence: { capabilities: () => ({ delete: true }), reserveDeletion: async () => ({ release: async () => {} }) },
+  sessionPersistence: { capabilities: () => ({ delete: true }), reserveDeletion: async () => ({ release: async () => {} }), stat: async () => ({}) },
 }
 
 async function fixture(services = READY) {
@@ -185,6 +185,18 @@ await test('storage that is not JSONL directories is refused', async () => {
   await mkdir(path.join(root, '.segments'))
   await writeFile(path.join(root, '.segments', 'sessions.sqlite'), '')
   assert.throws(() => assertMovableStorage({}, root), /not supported/)
+})
+
+await test('a refused tool registration leaves the plugin usable', async () => {
+  const f = await fixture({ ...READY, onRegister: (tool) => { if (tool.name === 'coldstore_read') throw new Error('name taken') } })
+  try {
+    assert.equal((await f.call('POST', '/config', { agentSearch: true })).status, 200)
+    assert.equal((await f.call('GET', '/status')).status, 200)
+    assert.equal(f.tools.size, 0, 'a partial registration must be undone')
+    assert.equal((await f.call('POST', '/config', { agentSearch: false })).status, 200)
+  } finally {
+    await f.dispose()
+  }
 })
 
 await test('agent tools exist only while agentSearch is on', async () => {

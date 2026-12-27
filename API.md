@@ -149,8 +149,9 @@ observable in `GET /plan` and in the `skipped` list a commit returns.
 - Read host services with `ctx.get()`, never `ctx.<service>`: Cordis throws on the
   latter without `inject`. A sweep refuses when pins, live agents or the storage
   backend cannot be read; only the archived list may fail open.
-- Hold `sessionPersistence.reserveDeletion(id)` across each freeze and re-classify
-  under it. Never call the reservation's `delete()`.
+- Hold `sessionPersistence.reserveDeletion(hostId)` across each freeze and
+  re-classify under it. `hostId` is the directory name, not the normalized id: DSH
+  returns a reservation that locks nothing for an id it does not know. Never call the reservation's `delete()`.
 - Agent tools take their scope from the calling session, never from arguments.
 - Never move a live session, and never let naming a session bypass an exemption.
 - Never overwrite a populated destination: `movePath` replaces an *empty*

@@ -9,7 +9,8 @@
   still in the cold tier and can be restored.
 - Take DSH's cross-process write lock around every freeze, so a session open in
   another DSH process is skipped. Eligibility is checked again under the lock.
-  Needs DSH 0.3.0-rc.4 or later; older versions keep the previous behaviour.
+  Needs DSH 0.3.0-rc.4 or later; older versions rely on the
+  live-session check, which is now repeated for every session in a batch.
 - Refuse to sweep when DSH stores sessions in SQLite. That backend does not keep
   per-session directories, and it archives idle sessions itself.
 - Add `archivedRetainDays` (default `1`): sessions archived in DSH freeze sooner.

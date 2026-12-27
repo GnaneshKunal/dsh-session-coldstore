@@ -152,7 +152,7 @@ already left.
 
 With `agentSearch` on, agents get two read-only tools: `coldstore_search` and
 `coldstore_read`. Both see only cold sessions whose recorded working directory is
-exactly the calling session's directory, and the model cannot widen that. Anything
+exactly the directory the calling session was started in, and the model cannot widen that. Anything
 read this way is sent to the model provider like any other tool result, so it is
 off by default. The switch is on the Settings page and takes effect at once.
 
@@ -230,7 +230,7 @@ node test/e2e-dsh.mjs /path/to/node_modules/@deepseek-ai
 ## DSH's own session search
 
 DSH 0.4.0 and later index live sessions for the sidebar without any setup. That
-index follows the live root, so a frozen session leaves it and a restored one
-returns. Search cold sessions from the Coldstore page, or turn on `agentSearch`.
+index follows the live root: a frozen session drops out, and a restored one
+returns, when DSH next refreshes it. Search cold sessions from the Coldstore page, or turn on `agentSearch`.
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

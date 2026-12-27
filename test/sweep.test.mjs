@@ -304,7 +304,7 @@ await test('commit holds the lock across the move and releases it', async () => 
   }
   const { moved } = await f.store.commit([f.sessionId], { retainDays: 7, reserve })
   assert.equal(moved.length, 1)
-  assert.deepEqual(seen, [`lock ${f.sessionId} live=true`, 'release live=false'])
+  assert.deepEqual(seen, ['lock aaaa-1111 live=true', 'release live=false'])
 })
 
 await test('a session locked by another process is skipped, not moved', async () => {
