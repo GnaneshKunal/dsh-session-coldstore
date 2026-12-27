@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 — 2026-12-27
+
+- **Fix: sessions whose id has no `session-` prefix were never frozen.** Their
+  projection-cache document was looked up under a name DSH does not use, so they
+  looked too recent forever. On an old install the first sweep after this update
+  can move many sessions at once; turn `dryRun` on first to review them.
+- **Fix: the `subagent` exemption never matched.** DSH does not store a session's
+  origin where the plugin looked. Subagents are now recognised by DSH's
+  `subagent` projection and stay live, as documented.
+- Restore returns the cache document to the exact name it came from.
+- Drop cold-search rows of sessions the CLI has restored.
+
 ## 0.3.0 — 2026-12-27
 
 - **Fix: `keepPinned` protected nothing.** The plugin read the workspace registry

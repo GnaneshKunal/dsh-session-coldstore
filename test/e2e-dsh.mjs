@@ -53,7 +53,7 @@ if (mode === 'hold') {
     await handle.close()
     const cache = path.join(homedir(), '.dsh/storages/session_projcache/sessions')
     await mkdir(cache, { recursive: true })
-    await writeFile(path.join(cache, `session-${label}.json`), JSON.stringify({ record: {
+    await writeFile(path.join(cache, `${id}.json`), JSON.stringify({ record: {
       identity: { createdAt: old, cwd: '/work/a' },
       rows: { title: { val: `Title ${label}` }, workingDirectory: { val: '/work/a' }, sessionListMetadata: { val: { lastPromptAt: old } } },
     } }))

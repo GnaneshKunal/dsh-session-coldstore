@@ -22,7 +22,8 @@ here first.
 Session ids in the DSH registry carry the `session-` prefix
 (`session-8cd1...`). Directory names on disk may omit it; normalize on read:
 `id = name.startsWith('session-') ? name : 'session-' + name`.
-The projection-cache filename is always the bare `<sessionId>.json`.
+The projection-cache filename is DSH's own id, i.e. the directory name, plus
+`.json`. A directory that dropped the prefix may still have a prefixed document.
 
 ## Entry (manifest.json)
 
@@ -38,6 +39,7 @@ type Entry = {
   bytes: number           // session.v4.jsonl.zstd size
   sha256: string          // of the moved transcript, verified on restore
   projcacheDoc: boolean   // whether a cache doc was moved with it
+  projcacheName?: string  // its live file name; absent before 0.3.1 = `<id>.json`
 }
 ```
 
@@ -136,7 +138,8 @@ observable in `GET /plan` and in the `skipped` list a commit returns.
    being exempt forever.
 6. `goal` — projection `goal` value has `phase` not in `complete|cancelled`.
 7. `todo` — projection `todos` contains a non-completed item.
-8. `subagent` — projection `origin === 'subagent'` or parentSessionId present.
+8. `subagent` — projection `subagent` has an `identity`, or the cache identity
+   carries `origin === 'subagent'` or a parent session.
 9. `too-new` — `lastPromptAt` (or `createdAt`) newer than
    `max(retainDays, minIdleMs)`. For ids in `workspaceRegistry.archivedSessionIds`
    `retainDays` becomes `min(retainDays, archivedRetainDays)`.

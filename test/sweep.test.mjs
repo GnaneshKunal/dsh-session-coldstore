@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { Coldstore, normalizeWorkspaceList } from '../lib/sweep.js'
+import ColdIndex from '../lib/index-engine.js'
 import { normalizeId } from '../lib/manifest.js'
 
 const DAY = 86_400_000
@@ -329,6 +330,50 @@ await test('a session prompted while the lock was taken stays live', async () =>
   const { skipped } = await f.store.commit([f.sessionId], { retainDays: 7, reserve })
   assert.deepEqual(skipped, [{ id: f.sessionId, reason: 'too-new' }])
   assert.ok(existsSync(f.dir) && released)
+})
+
+await test('an id without the prefix freezes and restores under DSH names', async () => {
+  const f = await fixture()
+  const live = path.join(f.projcacheRoot, 'aaaa-1111.json')
+  await rename(path.join(f.projcacheRoot, `${f.sessionId}.json`), live)
+  assert.equal((await f.store.plan({ retainDays: 7 })).candidates.length, 1)
+  const { moved } = await f.store.commit([f.sessionId], { retainDays: 7 })
+  assert.equal(moved[0].projcacheName, 'aaaa-1111.json')
+  assert.equal(moved[0].title, 'Test session')
+  assert.ok(!existsSync(live))
+  await f.store.restoreOne(f.sessionId)
+  assert.ok(existsSync(live) && existsSync(f.dir))
+  assert.ok(!existsSync(path.join(f.projcacheRoot, `${f.sessionId}.json`)))
+})
+
+await test('an entry frozen before projcacheName restores to the prefixed document', async () => {
+  const f = await fixture()
+  await f.store.commit([f.sessionId], { retainDays: 7 })
+  delete f.store.manifest.entries[f.sessionId].projcacheName
+  await f.store.restoreOne(f.sessionId)
+  assert.ok(existsSync(path.join(f.projcacheRoot, `${f.sessionId}.json`)))
+})
+
+await test('a session DSH projects as a subagent is exempt', async () => {
+  const f = await fixture()
+  const doc = path.join(f.projcacheRoot, `${f.sessionId}.json`)
+  const value = JSON.parse(await readFile(doc, 'utf8'))
+  value.record.rows.subagent = { val: {} }
+  await writeFile(doc, JSON.stringify(value))
+  assert.equal((await f.store.plan({ retainDays: 7 })).candidates.length, 1)
+  value.record.rows.subagent.val.identity = { mode: 'spawn' }
+  await writeFile(doc, JSON.stringify(value))
+  assert.equal((await f.store.plan({ retainDays: 7 })).exempt[0].reason, 'subagent')
+})
+
+await test('pruneIndex drops rows that are not cold, but never trusts an empty manifest', async () => {
+  const f = await fixture()
+  f.store.index = await new ColdIndex({ indexPath: ':memory:' }).open()
+  await f.store.index.add({ id: 'session-gone' }, 'text')
+  assert.equal(await f.store.pruneIndex(), 0)
+  await f.store.commit([f.sessionId], { retainDays: 7 })
+  assert.equal(await f.store.pruneIndex(), 1)
+  assert.deepEqual(await f.store.index.ids(), [f.sessionId])
 })
 
 if (failures.length) {
