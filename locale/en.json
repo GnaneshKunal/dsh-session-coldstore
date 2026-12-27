@@ -36,6 +36,8 @@
   "empty": "Nothing is cold yet.",
   "error": "Something went wrong: {message}",
   "retainDays": "Keep live for (days)",
+  "archivedRetainDays": "Keep archived live for (days)",
+  "agentSearch": "Let agents search cold sessions from their own workspace",
   "keepPinned": "Never freeze pinned sessions",
   "keepStarred": "Never freeze starred sessions",
   "keepUnread": "Never freeze sessions you have not opened",

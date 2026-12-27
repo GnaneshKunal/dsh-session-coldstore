@@ -56,6 +56,7 @@ you selected are explicit actions and stay available; both are recoverable.
 | key | default | meaning |
 |---|---|---|
 | `retainDays` | `7` | stay live while prompted within this many days |
+| `archivedRetainDays` | `1` | the same window for sessions archived in DSH; it can only shorten `retainDays` |
 | `dryRun` | `true` | nothing is added to cold: sweeps, commits and direct freezes all refuse |
 | `coldRoot` | `~/.dsh/coldstore` | cold tier root |
 | `keepPinned` | `true` | never freeze a pinned session |
@@ -67,9 +68,10 @@ you selected are explicit actions and stay available; both are recoverable.
 | `sweepIntervalMinutes` | `720` | repeat interval; `0` disables |
 | `indexCold` | `true` | index text as sessions freeze |
 | `notifyOnSweep` | `true` | post a macOS notification after an automatic sweep that moved something |
+| `agentSearch` | `false` | give agents read-only search over cold sessions of their own workspace |
 
-The Settings page writes eight of these keys to `~/.dsh/coldstore/config.json`
-(`retainDays`, `dryRun`, `keepPinned`, `keepStarred`, `keepUnread`,
+The Settings page writes ten of these keys to `~/.dsh/coldstore/config.json`
+(`retainDays`, `archivedRetainDays`, `agentSearch`, `dryRun`, `keepPinned`, `keepStarred`, `keepUnread`,
 `ignoredWorkspaces`, `minIdleMs`, `notifyOnSweep`), which overrides the row
 config without touching your patch layer. The rest are row/JSON-only. Note that
 `minIdleMs` is a floor,
@@ -94,7 +96,8 @@ In precedence order, a session is never frozen when it is:
 6. `goal` — it carries a goal that is not `complete`/`cancelled`;
 7. `todo` — it has a todo that is not `completed`;
 8. `subagent` — a subagent child;
-9. `too-new` — prompted inside `retainDays` (or `minIdleMs`).
+9. `too-new` — prompted inside `retainDays` (or `minIdleMs`). For a session archived in
+   DSH the window is the shorter of `retainDays` and `archivedRetainDays`.
 
 `ignoredWorkspaces` compares the normalized recorded workspace path exactly.
 It does not match parent directories, subdirectories, or symlink aliases.
@@ -145,11 +148,24 @@ logged and never fails the sweep. The sweep also clears any staged manual batch
 after it moves sessions, so the page cannot offer a Commit for sessions that
 already left.
 
+## Agent search
+
+With `agentSearch` on, agents get two read-only tools: `coldstore_search` and
+`coldstore_read`. Both see only cold sessions whose recorded working directory is
+exactly the directory the calling session was started in, and the model cannot widen that. Anything
+read this way is sent to the model provider like any other tool result, so it is
+off by default. The switch is on the Settings page and takes effect at once.
+
 ## Safety
 
 - Nothing is deleted. `delete` moves the session to `coldstore/trash/`, and a
   move never overwrites a populated destination — it replaces an empty
   directory only.
+- Each freeze holds DSH's own write lock (DSH 0.3.0-rc.4 or later), so a session
+  open in another DSH process is skipped as `locked`.
+- If pins, live sessions or the storage backend cannot be read, nothing moves.
+- Only the default JSONL storage is supported. With DSH's SQLite storage every
+  sweep refuses; that backend archives idle sessions itself.
 - A live session is never moved, and nothing enters the cold tier while
   `dryRun` is on. `restore` and an explicit `delete` you confirm still act under
   `dryRun`: they are your deliberate, recoverable actions rather than a sweep.
@@ -197,31 +213,24 @@ node test/sweep.test.mjs         # tiering policy + freeze/restore/trash round-t
 node test/index-engine.test.mjs  # FTS5 search, filters, hostile queries
 node test/integration.test.mjs   # engine + index together
 node test/host.test.mjs          # config API and workspace-ignore persistence
+node test/agent-tools.test.mjs   # agent search stays inside the caller's workspace
 node test/client-render.test.mjs # the Settings page renders
 node test/notify.test.mjs        # the sweep notification
 node test/guards.test.mjs        # dry-run/exemption guards, move safety, i18n keys
 ```
 
 `npm test` runs all of them, and every one works in temp directories and never
-touches a real session.
+touches a real session. `test/e2e-dsh.mjs` runs the plugin against the packages
+of an installed DSH, also in a temp home:
 
-## Restoring search after a sweep
-
-Coldstore shrinks the corpus so an FTS5 reconciliation can complete. Once the
-live root is small enough, re-enable DSH's own session search with a
-**file-backed** index and a bounded timeout:
-
-```yaml
-- id: session-query-sqlite
-  config:
-    path: '/absolute/path/to/.dsh/session-query.sqlite'
-    openAt: first-search
-- id: optional-tool-session-query
-  config:
-    searchTimeoutMs: 60000
+```
+node test/e2e-dsh.mjs /path/to/node_modules/@deepseek-ai
 ```
 
-Never use `path: ':memory:'` with `first-search`: that puts the entire index in
-the JS heap.
+## DSH's own session search
+
+DSH 0.4.0 and later index live sessions for the sidebar without any setup. That
+index follows the live root: a frozen session drops out, and a restored one
+returns, when DSH next refreshes it. Search cold sessions from the Coldstore page, or turn on `agentSearch`.
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

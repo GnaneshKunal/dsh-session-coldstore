@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0 — 2026-12-27
+
+- **Fix: `keepPinned` protected nothing.** The plugin read the workspace registry
+  without injecting it, Cordis threw, and the error was swallowed as "no pins".
+  Pins are now read correctly. If pins or live sessions cannot be read, the sweep
+  refuses instead of assuming there are none. Sessions frozen while pinned are
+  still in the cold tier and can be restored.
+- Take DSH's cross-process write lock around every freeze, so a session open in
+  another DSH process is skipped. Eligibility is checked again under the lock.
+  Needs DSH 0.3.0-rc.4 or later; older versions rely on the
+  live-session check, which is now repeated for every session in a batch.
+- Refuse to sweep when DSH stores sessions in SQLite. That backend does not keep
+  per-session directories, and it archives idle sessions itself.
+- Add `archivedRetainDays` (default `1`): sessions archived in DSH freeze sooner.
+  Every exemption still applies. Set it to `retainDays` or more to turn it off.
+- Add `agentSearch` (default `false`): `coldstore_search` and `coldstore_read`
+  let an agent use cold sessions recorded in its own working directory.
+- Docs: remove the `session-query-sqlite` advice, which DSH 0.4.0 made obsolete.
+
 ## 0.2.0 — 2026-12-16
 
 - Limit the Settings page lists. The cold-session list and each plan group show

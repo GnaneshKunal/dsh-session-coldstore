@@ -50,7 +50,7 @@ new ColdIndex({ indexPath })            // synchronous constructor, does not ope
 await idx.open()                        // opens/creates sqlite + schema; idempotent
 await idx.add(entry, text)              // add/replace one cold row
 await idx.remove(id)                    // drop one row
-await idx.search({ q, limit, offset, from, to, starred })  // -> { items, total }
+await idx.search({ q, limit, offset, from, to, starred, cwd })  // -> { items, total }
 await idx.get(id)                       // -> { id, doc } | undefined
 await idx.close()
 ```
@@ -73,7 +73,7 @@ and answer inside `handler` by writing the response yourself
 
 | Method | Path | Body / Query | Response |
 |---|---|---|---|
-| GET | `/status` | – | `{ retainDays, dryRun, coldRoot, version, live:{count,bytes}, cold:{count,bytes}, stars:number, index:{rows}, lastSweep, batch:{id,createdAt,count,bytes}\|null, keepPinned, keepStarred, keepUnread, ignoredWorkspaces:string[], minIdleMs, notifyOnSweep }` |
+| GET | `/status` | – | `{ retainDays, archivedRetainDays, agentSearch, dryRun, coldRoot, version, live:{count,bytes}, cold:{count,bytes}, stars:number, index:{rows}, lastSweep, batch:{id,createdAt,count,bytes}\|null, keepPinned, keepStarred, keepUnread, ignoredWorkspaces:string[], minIdleMs, notifyOnSweep }` |
 | GET | `/plan` | `?days=` | `{ candidates: V[], exempt: E[], totals:{count,bytes} }` |
 | POST | `/sweep` | – | **stages** a batch, moves nothing: `{ id, createdAt, retainDays, candidates: V[], exempt: E[], totals }` |
 | GET | `/batch` | – | `{ batch: Batch \| null }` |
@@ -85,7 +85,7 @@ and answer inside `handler` by writing the response yourself
 | GET | `/session` | `?id=` | `{ entry: Entry, preview: string }` |
 | POST | `/star` | `{ id, starred: boolean }` | `{ ok: true }` — accepts **any** session id, cold or live, so a session can be protected *before* it freezes |
 | POST | `/delete` | `{ ids: string[] }` | `{ trashed: string[], failed: {id,error}[] }` — an explicit delete acts even under `dryRun`; it moves to `trash/` and never unlinks |
-| POST | `/config` | any of `{ retainDays, dryRun, keepPinned, keepStarred, keepUnread, ignoredWorkspaces, minIdleMs, notifyOnSweep }` | `{ ok: true }` — **merges** into `coldRoot/config.json`; a partial patch never drops an earlier choice. `ignoredWorkspaces` must be an array of absolute workspace paths (or `~/...`). |
+| POST | `/config` | any of `{ retainDays, archivedRetainDays, agentSearch, dryRun, keepPinned, keepStarred, keepUnread, ignoredWorkspaces, minIdleMs, notifyOnSweep }` | `{ ok: true }` — **merges** into `coldRoot/config.json`; a partial patch never drops an earlier choice. `ignoredWorkspaces` must be an array of absolute workspace paths (or `~/...`). |
 | POST | `/reindex` | – | `{ rows }` |
 
 Types:
@@ -122,8 +122,8 @@ observable in `GET /plan` and in the `skipped` list a commit returns.
 0. `already-cold` — the id is already in the manifest. This is a skip, not an
    exemption: it is checked before anything else because a cold id has no live
    directory left to move.
-1. `live` — a live agent exists for the id (`ctx.agents` predicate). There is
-   no lock file and no lease; liveness is the whole guard.
+1. `live` — a live agent exists for the id (`ctx.agents` predicate). It covers
+   this process only; the write lock taken per freeze covers the others.
 2. `pinned` — id in `workspaceRegistry.pinnedSessionIds`.
 3. `starred` — id in `stars.json` (set from the portal's plan list or a cold
    row; reachable *before* freezing, which is the point).
@@ -138,13 +138,21 @@ observable in `GET /plan` and in the `skipped` list a commit returns.
 7. `todo` — projection `todos` contains a non-completed item.
 8. `subagent` — projection `origin === 'subagent'` or parentSessionId present.
 9. `too-new` — `lastPromptAt` (or `createdAt`) newer than
-   `max(retainDays, minIdleMs)`.
+   `max(retainDays, minIdleMs)`. For ids in `workspaceRegistry.archivedSessionIds`
+   `retainDays` becomes `min(retainDays, archivedRetainDays)`.
 
 ## Safety rules
 
 - Never add a session to the cold tier while `dryRun` is on, on any path
   (sweep, commit, direct freeze). `restore` and `delete` are explicit,
   recoverable actions and are not gated by it.
+- Read host services with `ctx.get()`, never `ctx.<service>`: Cordis throws on the
+  latter without `inject`. A sweep refuses when pins, live agents or the storage
+  backend cannot be read; only the archived list may fail open.
+- Hold `sessionPersistence.reserveDeletion(hostId)` across each freeze and
+  re-classify under it. `hostId` is the directory name, not the normalized id: DSH
+  returns a reservation that locks nothing for an id it does not know. Never call the reservation's `delete()`.
+- Agent tools take their scope from the calling session, never from arguments.
 - Never move a live session, and never let naming a session bypass an exemption.
 - Never overwrite a populated destination: `movePath` replaces an *empty*
   directory only and otherwise throws, so a stale copy cannot silently destroy a
