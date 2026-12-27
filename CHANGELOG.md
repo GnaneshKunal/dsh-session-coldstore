@@ -9,6 +9,8 @@
 - **Fix: the `subagent` exemption never matched.** DSH does not store a session's
   origin where the plugin looked. Subagents are now recognised by DSH's
   `subagent` projection and stay live, as documented.
+- **Fix: the `goal` exemption did not match on DSH 0.4**, which nests the goal one
+  level deeper in its cache.
 - Restore returns the cache document to the exact name it came from.
 - Drop cold-search rows of sessions the CLI has restored.
 

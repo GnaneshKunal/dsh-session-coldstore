@@ -376,6 +376,16 @@ await test('pruneIndex drops rows that are not cold, but never trusts an empty m
   assert.deepEqual(await f.store.index.ids(), [f.sessionId])
 })
 
+await test('an open goal is exempt in the shape DSH 0.4 caches', async () => {
+  const reason = async (goal) => {
+    const f = await fixture({ goal })
+    return (await f.store.plan({ retainDays: 7 })).exempt[0]?.reason
+  }
+  assert.equal(await reason({ current: { goal: { phase: 'paused' } }, seenGoalIds: [] }), 'goal')
+  assert.equal(await reason({ current: { goal: { phase: 'complete' } }, seenGoalIds: [] }), undefined)
+  assert.equal(await reason({ current: null, seenGoalIds: [] }), undefined)
+})
+
 if (failures.length) {
   console.error(`FAIL ${failures.length}`)
   for (const failure of failures) console.error(`  - ${failure}`)
