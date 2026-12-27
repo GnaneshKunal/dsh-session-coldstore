@@ -186,7 +186,8 @@ if (command === 'restore') {
       // From here on the session has already moved, so every failure has to put
       // it back: the manifest is the only record of where a cold session lives.
       const docFrom = path.join(coldRoot, 'projcache', `${id}.json`)
-      const docTo = path.join(projcacheRoot, `${id}.json`)
+      // Entries frozen before 0.3.1 all came from the prefixed name.
+      const docTo = path.join(projcacheRoot, entry.projcacheName || `${id}.json`)
       let docMoved = false
       try {
         if (existsSync(docFrom)) {
